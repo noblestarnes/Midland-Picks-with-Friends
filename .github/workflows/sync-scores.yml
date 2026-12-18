@@ -8,13 +8,16 @@ name: Sync College Football Scores to Firestore
 # takes over). Game windows are evaluated in Central time inside the job, so
 # daylight saving changes need no edits here.
 #
-# Game windows (Central): Thu 6pm-midnight, Fri 6pm-Sat 1am, Sat 11am-Sun 2am.
+# Game windows (Central):
+#   Regular season: Thu 6pm-midnight, Fri 6pm-Sat 1am, Sat 11am-Sun 2am.
+#   Bowl season / CFP (Dec 14 - Jan 27): every day, 9am-2am, because bowls and
+#   playoff games are played on weekdays and in the daytime.
 on:
   schedule:
-    # Wake-ups at odd minutes (off GitHub's :00/:15/:30/:45 rush), every hour
-    # on the UTC days that can contain a game window (Thu-Sun).
-    - cron: '7 * * * 0,4,5,6'
-    - cron: '37 * * * 0,4,5,6'
+    # Wake-ups at odd minutes (off GitHub's :00/:15/:30/:45 rush), every hour.
+    # Hours outside a game window just exit after a few seconds.
+    - cron: '7 * * * *'
+    - cron: '37 * * * *'
   workflow_dispatch: {}   # "Run workflow" in the Actions tab starts a sync loop right now
 
 # Only one sync loop at a time; extra wake-ups queue instead of piling up.
@@ -42,6 +45,12 @@ jobs:
           in_window() {
             d=$(TZ=America/Chicago date +%u)     # 1=Mon ... 7=Sun
             h=$(TZ=America/Chicago date +%-H)    # 0-23, Central
+            md=$(TZ=America/Chicago date +%m%d)  # e.g. 1226
+            # Bowl season + CFP: games any day of the week, daytime through late night.
+            if [ "$md" -ge 1214 ] || [ "$md" -le 0127 ]; then
+              [ "$h" -ge 9 ] || [ "$h" -lt 2 ]
+              return
+            fi
             case "$d" in
               4) [ "$h" -ge 18 ] ;;
               5) [ "$h" -lt 2 ] || [ "$h" -ge 18 ] ;;
