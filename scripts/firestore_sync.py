@@ -223,13 +223,23 @@ def cfbd_completed(cg):
     return status in ("completed", "final", "finished")
 
 def find_cfbd_match(dashboard_game, cfbd_games_list):
+    """Returns (cfbd_game, swapped). Neutral-site games (bowls, CFP) are
+    often listed with home/away the opposite way round from how the pool
+    lists them, so if the exact orientation isn't found, the flipped one is
+    tried and swapped=True tells the caller to flip the scores too."""
     for cg in cfbd_games_list:
         cg_home, cg_away = _team_name(cg, "home"), _team_name(cg, "away")
         if cg_home and cg_away and \
            matches_alias(cg_home, dashboard_game["home"]) and \
            matches_alias(cg_away, dashboard_game["away"]):
-            return cg
-    return None
+            return cg, False
+    for cg in cfbd_games_list:
+        cg_home, cg_away = _team_name(cg, "home"), _team_name(cg, "away")
+        if cg_home and cg_away and \
+           matches_alias(cg_home, dashboard_game["away"]) and \
+           matches_alias(cg_away, dashboard_game["home"]):
+            return cg, True
+    return None, False
 
 # ---------------- main sync ----------------
 
@@ -244,7 +254,10 @@ def main():
         return
 
     dates = candidate_dates()
-    year = datetime.now(timezone.utc).year
+    now = datetime.now(timezone.utc)
+    # CFBD files January bowls/CFP games under the season that STARTED the
+    # previous fall, so Jan-Jun belongs to last year's season.
+    year = now.year if now.month >= 7 else now.year - 1
 
     live_games = cfbd_scoreboard()
     print(f"Fetched {len(live_games)} games from the live /scoreboard endpoint")
@@ -275,13 +288,14 @@ def main():
         for g in games:
             if g.get("final"):
                 continue
-            match = find_cfbd_match(g, combined)
+            match, swapped = find_cfbd_match(g, combined)
             if not match:
                 print(f"  [{week_id}] no CFBD match for '{g.get('away')} @ {g.get('home')}'")
                 continue
             try:
-                away_score = _team_points(match, "away")
-                home_score = _team_points(match, "home")
+                # if CFBD lists the teams the other way round, flip which side's points go where
+                away_score = _team_points(match, "home" if swapped else "away")
+                home_score = _team_points(match, "away" if swapped else "home")
                 away_score = int(away_score) if away_score not in (None, "") else None
                 home_score = int(home_score) if home_score not in (None, "") else None
             except (TypeError, ValueError) as e:
